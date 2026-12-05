@@ -572,7 +572,7 @@
     "typecheck:examples": "tsc -p examples/tsconfig.json && tsc -p examples/elysia2/tsconfig.json",
     "check": "vp lint && vp fmt --check && bun run typecheck",
     "prepare": "husky || true",
-    "release": "changelogen --release --push",
+    "release": "changelogen --release --push --no-open --no-github",
     "demo": "bun scripts/demo.ts",
     "screenshots": "bun scripts/screenshots.ts",
     "docs:dev": "cd site && bun install && bun run dev",
