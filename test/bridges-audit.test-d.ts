@@ -4,11 +4,16 @@ import {
   defineActions,
   type AuditActionSpecs,
   type AuditCore,
+  type AuditRecorderLike as AuditPkgRecorderLike,
+  type JsonObject as AuditJsonObject,
+  type RecordInput,
 } from "@xtandard/audit";
 import { createMemoryStorage } from "@xtandard/audit/storage/memory";
 import { expectTypeOf, test } from "vitest";
 import {
   auditHooks,
+  type AuditRecorderLike,
+  type AuditRecordInputLike,
   ENTITLEMENTS_AUDIT_ACTIONS,
   entitlementsAuditActions,
 } from "../src/entry-bridges-audit.ts";
@@ -50,4 +55,14 @@ test("auditHooks takes a buffered createRecorder (sync record) over a typed core
   const core = createAuditCore({ storage: createMemoryStorage(), actions });
   auditHooks(createRecorder(core));
   auditHooks(createRecorder(createAuditCore({ storage: createMemoryStorage() })));
+});
+
+test("lines up with @xtandard/audit 0.3.1's AuditRecorderLike, RecordInput and JsonObject", () => {
+  // Anything audit calls a recorder is accepted by the bridge…
+  expectTypeOf<AuditPkgRecorderLike>().toMatchTypeOf<AuditRecorderLike>();
+  const asAuditRecorder = (r: AuditPkgRecorderLike) => auditHooks(r);
+  void asAuditRecorder;
+  // …and what the bridge records is a valid RecordInput with JSON-object metadata.
+  expectTypeOf<AuditRecordInputLike>().toMatchTypeOf<RecordInput>();
+  expectTypeOf<NonNullable<AuditRecordInputLike["metadata"]>>().toMatchTypeOf<AuditJsonObject>();
 });

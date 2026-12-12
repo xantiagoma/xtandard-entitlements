@@ -624,7 +624,7 @@
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",
     "@vitest/coverage-v8": "^4.1.6",
-    "@xtandard/audit": "^0.3.0",
+    "@xtandard/audit": "^0.3.1",
     "@xtandard/flags": "^0.1.11",
     "@xtandard/webhooks": "^0.1.4",
     "better-auth": "^1.7.27",

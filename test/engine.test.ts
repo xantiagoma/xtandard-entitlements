@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createEntitlements,
   EntitlementDeniedError,
@@ -714,5 +714,97 @@ describe("caching and failure modes (ADR 0003)", () => {
     expect(
       (await storage.getItem<{ grants: unknown[] }>("ent/customers/org"))!.grants,
     ).toHaveLength(10);
+  });
+});
+
+describe("customers from the host app", () => {
+  const orgs = [
+    { id: "org_a", name: "Acme" },
+    { id: "org_b", name: "Beta", email: "b@beta.test" },
+    { id: "org_c" },
+  ];
+  const customerSource = {
+    list: vi.fn(({ limit, after, search }: { limit: number; after?: string; search?: string }) => {
+      const rows = orgs
+        .filter((o) => (after ? o.id > after : true))
+        .filter((o) => (search ? `${o.id} ${o.name ?? ""}`.toLowerCase().includes(search) : true));
+      const page = rows.slice(0, limit);
+      return rows.length > limit ? { customers: page, next: page.at(-1)!.id } : { customers: page };
+    }),
+  };
+
+  it("customerSource: lists the app's customers, joining stored state by id", async () => {
+    const { ent } = setup({ customerSource });
+    await ent.subscribe("org_b", { plan: "pro" });
+    await ent.updateCustomer("org_b", { name: "Stored name" });
+    await ent.updateCustomer("org_zombie", { name: "Not in the app" });
+    const first = await ent.listCustomers({ limit: 2 });
+    expect(first).toEqual({
+      customers: [
+        { id: "org_a", name: "Acme", plans: ["free"], statuses: [], stored: false },
+        {
+          id: "org_b",
+          name: "Beta", // the app's name wins
+          email: "b@beta.test",
+          plans: ["pro"],
+          statuses: ["active"],
+          stored: true,
+          updatedAt: expect.any(String),
+        },
+      ],
+      next: "org_b",
+    });
+    expect((await ent.listCustomers({ after: "org_b" })).customers.map((c) => c.id)).toEqual([
+      "org_c",
+    ]);
+    expect((await ent.listCustomers({ search: "acme" })).customers.map((c) => c.id)).toEqual([
+      "org_a",
+    ]);
+    expect(customerSource.list).toHaveBeenLastCalledWith({ limit: 50, search: "acme" });
+  });
+
+  it("without a source, rows say they are stored", async () => {
+    const { ent } = setup();
+    await ent.updateCustomer("org_a", { name: "Acme" });
+    expect((await ent.listCustomers()).customers[0]).toMatchObject({ id: "org_a", stored: true });
+  });
+
+  it("registerCustomers: true stores an unknown customer on its first check, once", async () => {
+    const { ent } = setup({ registerCustomers: true });
+    expect(await ent.getCustomer("org_new")).toBeNull();
+    await Promise.all([ent.check("org_new", "export_pdf"), ent.consume("org_new", "api_calls")]);
+    await vi.waitFor(async () => expect(await ent.getCustomer("org_new")).not.toBeNull());
+    const state = (await ent.getCustomer("org_new"))!;
+    expect(state).toMatchObject({ id: "org_new", subscriptions: [], revision: 1 });
+    expect((await ent.listCustomers()).customers.map((c) => c.id)).toEqual(["org_new"]);
+    // never overwrites stored state
+    await ent.updateCustomer("org_x", { name: "X" });
+    await ent.check("org_x", "export_pdf");
+    expect((await ent.getCustomer("org_x"))!.name).toBe("X");
+  });
+
+  it("registerCustomers: a function supplies details or skips unknown ids", async () => {
+    const register = vi.fn(async (id: string) =>
+      id.startsWith("org_") ? { name: `Org ${id}`, metadata: { source: "app" } } : false,
+    );
+    const { ent } = setup({ registerCustomers: register });
+    await ent.check("org_1", "export_pdf");
+    await ent.check("bogus", "export_pdf");
+    await vi.waitFor(async () => expect(await ent.getCustomer("org_1")).not.toBeNull());
+    expect(await ent.getCustomer("org_1")).toMatchObject({
+      name: "Org org_1",
+      metadata: { source: "app" },
+    });
+    expect(register).toHaveBeenCalledWith("bogus");
+    expect(await ent.getCustomer("bogus")).toBeNull();
+  });
+
+  it("registerCustomers is off by default and in readonly mode", async () => {
+    for (const extra of [{}, { registerCustomers: true, readonly: true }]) {
+      const { ent } = setup(extra);
+      await ent.check("org_q", "export_pdf");
+      await new Promise((r) => setTimeout(r, 10));
+      expect(await ent.getCustomer("org_q")).toBeNull();
+    }
   });
 });
