@@ -3,6 +3,24 @@
 All notable changes to `@xtandard/entitlements`. Versions follow ZeroVer (`0.x`); entries are
 generated from conventional commits with `changelogen` (see [Releases](./docs/RELEASES.md)).
 
+## v0.3.1
+
+[compare changes](https://github.com/xantiagoma/xtandard-entitlements/compare/v0.3.0...v0.3.1)
+
+### Fixed
+
+- **elysia2:** the `/elysia2` declarations re-export the pack's shared types instead of carrying
+  their own copies (`@xtandard/kit` ^0.1.5, `fix-elysia2-types`), so objects from the root entry and
+  the `/elysia2` API share one set of types. The build now type-checks a consumer that passes the
+  engine, billing, auth, storage, counters and audit hooks from their entries into the `/elysia2`
+  plugin and guard ([#34](https://github.com/xantiagoma/xtandard-entitlements/pull/34)).
+
+### Tests
+
+- **bridges/audit:** checked against `@xtandard/audit` 0.3's `AuditActionSpecs`, typed and plain
+  `AuditCore`, and a buffered `createRecorder` ([#32](https://github.com/xantiagoma/xtandard-entitlements/pull/32),
+  [#33](https://github.com/xantiagoma/xtandard-entitlements/pull/33)).
+
 ## v0.3.0
 
 [compare changes](https://github.com/xantiagoma/xtandard-entitlements/compare/v0.2.0...v0.3.0)
