@@ -3,6 +3,41 @@
 All notable changes to `@xtandard/entitlements`. Versions follow ZeroVer (`0.x`); entries are
 generated from conventional commits with `changelogen` (see [Releases](./docs/RELEASES.md)).
 
+## v0.4.0
+
+[compare changes](https://github.com/xantiagoma/xtandard-entitlements/compare/v0.3.1...v0.4.0)
+
+Two fixes from real-world adoption: new tenants show up in the admin panel, and syncing capacity no
+longer floods the audit log.
+
+### Features
+
+- **customerSource:** list customers from your app (`customerSource: { list({ limit, after, search }) }`
+  on the engine or panel). `listCustomers` and the panel's Customers view page through it and join
+  stored state by id, so a tenant that only ever calls `check` is visible
+  ([#35](https://github.com/xantiagoma/xtandard-entitlements/pull/35)).
+- **registerCustomers** (opt-in): store a customer the first time a runtime call sees an id that
+  isn't stored, in the background, once per id, never overwriting, no hooks. A function supplies
+  details, or returns `false` to skip ids your app doesn't know.
+
+### Changed
+
+- **bridges/audit:** the default `events` are `ENTITLEMENTS_AUDIT_DEFAULT_EVENTS`, which is every event
+  type except `usage.set`. Apps that compute capacity from their own rows call `setUsage` on every
+  change. To record it as before, pass `events: ENTITLEMENTS_AUDIT_EVENTS`.
+- **CustomerSummary:** new `stored: boolean`. `updatedAt` is now optional: it's absent for a customer
+  that comes from `customerSource` with nothing stored. Code that reads `updatedAt` as a `string`
+  needs a guard.
+
+### Documentation
+
+- `docs/UI.md`: "Customers the panel doesn't know yet". Metering (capacity) and the audit bridge
+  docs point to the bridge's `events` option.
+
+### Tests
+
+- Type tests against `@xtandard/audit` 0.3.1's `AuditRecorderLike`, `RecordInput` and `JsonObject`.
+
 ## v0.3.1
 
 [compare changes](https://github.com/xantiagoma/xtandard-entitlements/compare/v0.3.0...v0.3.1)
