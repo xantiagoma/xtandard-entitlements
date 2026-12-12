@@ -555,7 +555,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "bun run build:lib && bun run build:elysia2-types && bun run build:ui && bun run build:react",
+    "build": "bun run build:lib && bun run build:elysia2-types && bun run typecheck:consumer && bun run build:ui && bun run build:react",
     "build:lib": "vp pack",
     "build:ui": "vite build --config vite.ui.config.ts",
     "dev:ui": "vite --config vite.ui.config.ts",
@@ -590,10 +590,11 @@
     "examples:flags-bridge": "bun scripts/example.ts flags-bridge",
     "examples:postgres-redis": "bun scripts/example.ts postgres-redis",
     "examples:storage-drivers": "bun scripts/example.ts storage-drivers",
-    "examples:demos": "bun scripts/example.ts all --demo"
+    "examples:demos": "bun scripts/example.ts all --demo",
+    "typecheck:consumer": "tsc -p test/consumer-elysia2/tsconfig.json && tsc -p test/consumer-elysia2/tsconfig.nodenext.json"
   },
   "dependencies": {
-    "@xtandard/kit": "^0.1.1",
+    "@xtandard/kit": "^0.1.5",
     "valibot": "^1.0.0",
     "wouter": "^3.10.0"
   },
