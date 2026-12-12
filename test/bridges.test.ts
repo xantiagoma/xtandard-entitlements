@@ -1,7 +1,7 @@
 import { createWebhooksCore } from "@xtandard/webhooks/core";
 import { createMemoryStorage as createWebhooksMemoryStorage } from "@xtandard/webhooks/storage/memory";
 import { describe, expect, test, vi } from "vitest";
-import { createAuditCore, defineActions } from "@xtandard/audit";
+import { createAuditCore, createRecorder, defineActions } from "@xtandard/audit";
 import { createMemoryStorage as createAuditMemoryStorage } from "@xtandard/audit/storage/memory";
 import {
   auditHooks,
@@ -169,6 +169,27 @@ describe("auditHooks", () => {
       ["entitlements.grant.created", "system:entitlements"],
       ["entitlements.grant.revoked", "system:entitlements"],
       ["entitlements.usage.reset", "system:entitlements"],
+    ]);
+  });
+
+  test("with a buffered @xtandard/audit recorder (record returns void)", async () => {
+    const actions = defineActions({ ...ENTITLEMENTS_AUDIT_ACTIONS });
+    const audit = createAuditCore({ storage: createAuditMemoryStorage(), actions });
+    const recorder = createRecorder(audit);
+    const onHookError = vi.fn();
+    const { ent } = createTestEntitlements({
+      catalog: billingCatalog,
+      onHookError,
+      hooks: auditHooks(recorder, { tenant: "acme" }),
+    });
+    await ent.subscribe("org_1", { plan: "pro" }, { actor });
+    await ent.grant("org_1", { feature: "api_calls", amount: 5 });
+    await recorder.close();
+    expect(onHookError).not.toHaveBeenCalled();
+    const page = await audit.query({ tenant: "acme" });
+    expect(page.items.map((e) => e.action).sort()).toEqual([
+      "entitlements.grant.created",
+      "entitlements.subscription.changed",
     ]);
   });
 
