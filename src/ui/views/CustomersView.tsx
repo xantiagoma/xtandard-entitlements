@@ -149,9 +149,9 @@ export function CustomersView({ onOpen }: { onOpen: (id: string) => void }) {
                     </td>
                     <td
                       className="whitespace-nowrap px-4 py-2.5 text-right text-xs tabular-nums text-muted-foreground"
-                      title={formatDateTime(c.updatedAt)}
+                      title={c.updatedAt ? formatDateTime(c.updatedAt) : "Nothing stored yet"}
                     >
-                      {relativeTime(c.updatedAt)}
+                      {c.updatedAt ? relativeTime(c.updatedAt) : "—"}
                     </td>
                   </tr>
                 ))}

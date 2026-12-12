@@ -6,7 +6,13 @@ Overrides, grants and plan changes are exactly what `@xtandard/audit` exists to 
 
 ## Audit — `@xtandard/entitlements/bridges/audit`
 
-`auditHooks(audit, options)` returns `after` hooks that call `audit.record(...)` for every committed control-plane change.
+`auditHooks(audit, options)` returns `after` hooks that call `audit.record(...)` for every committed control-plane change, except `usage.set` by default.
+
+> **What it records:** `events` picks the event types. The default, `ENTITLEMENTS_AUDIT_DEFAULT_EVENTS`,
+> is every row of the table below except `usage.set`, because apps that sync capacity from their own
+> rows (seats = member count, as [Metering](./METERING.md) recommends) call `setUsage` on every
+> change. Pass `events: ENTITLEMENTS_AUDIT_EVENTS` to record everything, or your own list
+> (e.g. `["subscription.changed", "grant.created"]`).
 
 ```ts
 import { createAuditCore, defineActions } from "@xtandard/audit";
@@ -22,13 +28,13 @@ await ent.grant("org_42", { feature: "ai_credits", amount: 1_000, reason: "goodw
 // → audit.record({ tenant: "acme", action: "entitlements.grant.created", actor, targets: [customer, grant, feature], … })
 ```
 
-| Entitlements event                  | Audit action                                     | Targets                            |
-| ----------------------------------- | ------------------------------------------------ | ---------------------------------- |
-| `subscription.changed` / `.removed` | `entitlements.subscription.changed` / `…removed` | customer, subscription (plan name) |
-| `grant.created` / `.revoked`        | `entitlements.grant.created` / `…revoked`        | customer, grant, feature           |
-| `override.created` / `.removed`     | `entitlements.override.created` / `…removed`     | customer, override, feature        |
-| `usage.reset` / `usage.set`         | `entitlements.usage.reset` / `…set`              | customer, feature                  |
-| `customer.updated` / `.deleted`     | `entitlements.customer.updated` / `…deleted`     | customer                           |
+| Entitlements event                  | Audit action                                                                   | Targets                            |
+| ----------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------- |
+| `subscription.changed` / `.removed` | `entitlements.subscription.changed` / `…removed`                               | customer, subscription (plan name) |
+| `grant.created` / `.revoked`        | `entitlements.grant.created` / `…revoked`                                      | customer, grant, feature           |
+| `override.created` / `.removed`     | `entitlements.override.created` / `…removed`                                   | customer, override, feature        |
+| `usage.reset` / `usage.set`         | `entitlements.usage.reset` / `…set` (`usage.set` only when listed in `events`) | customer, feature                  |
+| `customer.updated` / `.deleted`     | `entitlements.customer.updated` / `…deleted`                                   | customer                           |
 
 `ENTITLEMENTS_AUDIT_ACTIONS` lists every action in the table below, with a description, the
 `Entitlements` group and its target types. It satisfies audit's shared `AuditActionSpecs` type (0.3.0+) without importing it. With a custom `actionPrefix`, spread
@@ -37,12 +43,12 @@ unknown actions, so without the spread every bridge event would be refused.
 
 Each record carries `occurredAt` (the change time), the `actor` (`{ id, type, name, email }` — billing changes use `{ id: "stripe", type: "billing:stripe" }`; changes made without an actor use `ENTITLEMENTS_SYSTEM_ACTOR`, `{ id: "system:entitlements", type: "system" }`, because audit requires an actor), a compact `metadata` summary (plan / version / status / quantity / provider and the previous values; grant amount and reason; override fields) and a one-line `description`.
 
-| Option         | Default                     | Description                                                                                    |
-| -------------- | --------------------------- | ---------------------------------------------------------------------------------------------- |
-| `tenant`       | ambient context             | A tenant for every event, or `(event) => tenant`.                                              |
-| `actionPrefix` | `"entitlements."`           | Prefix of the audit action.                                                                    |
-| `events`       | all                         | Only these event types.                                                                        |
-| `systemActor`  | `ENTITLEMENTS_SYSTEM_ACTOR` | Actor for changes made without one; `false` leaves it out (the audit context's actor applies). |
+| Option         | Default                                                   | Description                                                                                    |
+| -------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `tenant`       | ambient context                                           | A tenant for every event, or `(event) => tenant`.                                              |
+| `actionPrefix` | `"entitlements."`                                         | Prefix of the audit action.                                                                    |
+| `events`       | `ENTITLEMENTS_AUDIT_DEFAULT_EVENTS` (all but `usage.set`) | Only these event types.                                                                        |
+| `systemActor`  | `ENTITLEMENTS_SYSTEM_ACTOR`                               | Actor for changes made without one; `false` leaves it out (the audit context's actor applies). |
 
 The structural contract is `{ record(input: { tenant?, action, occurredAt?, actor?, targets?, metadata?, description? }): unknown }`; an `AuditCore` typed by its action catalog fits it too. Recording errors are isolated by the engine's hook runner (`onHookError`) and never fail the mutation.
 

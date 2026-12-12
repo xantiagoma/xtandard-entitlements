@@ -142,6 +142,57 @@ export class ReadonlyError extends Error {
 /** Counter routing: one store, or a strict default plus a buffered store for `metering: "buffered"` features. */
 export type CountersOption = CounterStore | { default: CounterStore; buffered?: CounterStore };
 
+/** A customer from the host app's own records (see {@link CustomerSource}). */
+export interface SourceCustomer {
+  id: string;
+  name?: string;
+  email?: string;
+}
+
+/** A page of {@link SourceCustomer}s. */
+export interface SourceCustomerPage {
+  customers: SourceCustomer[];
+  /** Cursor for the next page (passed back as `after`); omit on the last page. */
+  next?: string;
+}
+
+/**
+ * Where the admin panel's customer list comes from: your app's own
+ * organizations / workspaces / users, so a customer shows up before anything
+ * was stored for it. Stored state (plans, statuses) is joined in by id.
+ *
+ * @example
+ * ```ts
+ * customerSource: {
+ *   async list({ limit, after, search }) {
+ *     const rows = await db.org.findMany({ where: …, orderBy: { id: "asc" }, take: limit + 1 });
+ *     const page = rows.slice(0, limit);
+ *     return {
+ *       customers: page.map((o) => ({ id: o.id, name: o.name })),
+ *       next: rows.length > limit ? page.at(-1)!.id : undefined,
+ *     };
+ *   },
+ * }
+ * ```
+ */
+export interface CustomerSource {
+  list(options: {
+    /** Page size (1–500). */
+    limit: number;
+    /** Cursor: the previous page's `next`. */
+    after?: string;
+    /** What the operator typed in the search box. */
+    search?: string;
+  }): Promise<SourceCustomerPage> | SourceCustomerPage;
+}
+
+/** Details stored for a customer registered on first use (see `registerCustomers`). */
+export interface CustomerDetails {
+  name?: string;
+  email?: string;
+  metadata?: JsonObject;
+}
+
 /** Options for {@link createEntitlements}. */
 export interface EntitlementsOptions<C extends AnyCatalog = AnyCatalog> {
   catalog: C;
@@ -182,6 +233,29 @@ export interface EntitlementsOptions<C extends AnyCatalog = AnyCatalog> {
   usageSeries?: boolean;
   /** Block every control-plane mutation (runtime consumption still works). */
   readonly?: boolean;
+  /**
+   * List customers from your app instead of from storage (the admin panel's
+   * customer list and `listCustomers`). Without it only customers already
+   * stored (subscribed, granted, updated, or registered) are listed.
+   */
+  customerSource?: CustomerSource;
+  /**
+   * Store a customer the first time a runtime call (`check`, `consume`, …)
+   * sees an id that isn't stored yet, so it appears in the panel. Opt-in
+   * (default `false`). A function receives the id and returns the details to
+   * store, or `false` / `null` to skip it (e.g. ids your app doesn't know).
+   * Runs in the background, once per id, and fires no hooks.
+   */
+  registerCustomers?:
+    | boolean
+    | ((
+        customer: string,
+      ) =>
+        | CustomerDetails
+        | boolean
+        | null
+        | undefined
+        | Promise<CustomerDetails | boolean | null | undefined>);
   /** Injectable clock (unix ms). Default `Date.now`. */
   now?: () => number;
   /** Non-fatal problems (failed refreshes, activity writes). Default `console.warn`. */
@@ -297,7 +371,10 @@ export interface CustomerSummary {
   email?: string;
   plans: string[];
   statuses: SubscriptionStatus[];
-  updatedAt: string;
+  /** Last write; absent for a customer from the `customerSource` with nothing stored. */
+  updatedAt?: string;
+  /** Whether state is stored for this customer. */
+  stored: boolean;
 }
 
 /** A typed decision: `value` is typed for value features. */
@@ -512,6 +589,8 @@ export function createEntitlements<const C extends AnyCatalog>(
   const activityCfg =
     options.activity === false ? null : { perCustomer: 200, global: 500, ...options.activity };
   const readonly = options.readonly ?? false;
+  const customerSource = options.customerSource;
+  const register = options.registerCustomers ?? false;
   const logger = options.logger ?? {
     warn: (message: string, error?: unknown) =>
       console.warn(`[@xtandard/entitlements] ${message}`, ...(error === undefined ? [] : [error])),
@@ -556,12 +635,44 @@ export function createEntitlements<const C extends AnyCatalog>(
       .then((state) => {
         const entry: CacheEntry = { state, loadedAt: now(), stale: false };
         remember(customer, entry);
+        if (!state && register && !readonly) void registerCustomer(customer);
         return entry;
       })
       .finally(() => inflight.delete(customer));
     inflight.set(customer, p);
     return p;
   };
+
+  const registering = new Set<string>();
+  /** Store an unknown customer once (`registerCustomers`); never overwrites. */
+  async function registerCustomer(customer: string): Promise<void> {
+    if (!customer || registering.has(customer)) return;
+    registering.add(customer);
+    try {
+      let details: CustomerDetails = {};
+      if (typeof register === "function") {
+        const r = await register(customer);
+        if (!r) return;
+        if (typeof r === "object") details = r;
+      }
+      await withLock(customer, async () => {
+        const key = customerKey(customer);
+        if (await storage.getItem<CustomerState>(key)) return;
+        const state = emptyCustomerState(customer, now());
+        if (details.name) state.name = details.name;
+        if (details.email) state.email = details.email;
+        if (details.metadata) state.metadata = structuredClone(details.metadata);
+        state.revision = 1;
+        if (await writeState(key, null, state)) {
+          remember(customer, { state, loadedAt: now(), stale: false });
+        }
+      });
+    } catch (error) {
+      logger.warn(`could not register customer "${customer}"`, error);
+    } finally {
+      registering.delete(customer);
+    }
+  }
 
   async function snapshot(customer: string): Promise<Snapshot> {
     ensureWatch();
@@ -1325,6 +1436,37 @@ export function createEntitlements<const C extends AnyCatalog>(
 
     async listCustomers(o = {}) {
       const limit = Math.min(Math.max(o.limit ?? 50, 1), 500);
+      if (customerSource) {
+        const page = await customerSource.list({
+          limit,
+          ...(o.after !== undefined ? { after: o.after } : {}),
+          ...(o.search ? { search: o.search } : {}),
+        });
+        const customers = await Promise.all(
+          page.customers.slice(0, limit).map(async (c): Promise<CustomerSummary> => {
+            const state = await storage.getItem<CustomerState>(customerKey(c.id));
+            const set = resolveEntitlements(
+              catalog,
+              state ?? emptyCustomerState(c.id, now()),
+              now(),
+              { entitledStatuses: entitled },
+            );
+            const summary: CustomerSummary = {
+              id: c.id,
+              plans: set.plans.map((p) => p.plan),
+              statuses: state ? state.subscriptions.map((s) => s.status) : [],
+              stored: state !== null,
+            };
+            if (state) summary.updatedAt = state.updatedAt;
+            const name = c.name ?? state?.name;
+            const email = c.email ?? state?.email;
+            if (name) summary.name = name;
+            if (email) summary.email = email;
+            return summary;
+          }),
+        );
+        return page.next ? { customers, next: page.next } : { customers };
+      }
       const ids = (await storage.getKeys(customersPrefix()))
         .map((k) => lastSegment(k))
         .sort()
@@ -1353,6 +1495,7 @@ export function createEntitlements<const C extends AnyCatalog>(
           plans: set.plans.map((p) => p.plan),
           statuses: state.subscriptions.map((s) => s.status),
           updatedAt: state.updatedAt,
+          stored: true,
         };
         if (state.name) summary.name = state.name;
         if (state.email) summary.email = state.email;

@@ -7,6 +7,8 @@
 export {
   auditHooks,
   ENTITLEMENTS_AUDIT_ACTIONS,
+  ENTITLEMENTS_AUDIT_DEFAULT_EVENTS,
+  ENTITLEMENTS_AUDIT_EVENTS,
   ENTITLEMENTS_SYSTEM_ACTOR,
   entitlementsAuditActions,
 } from "./bridges/audit.ts";

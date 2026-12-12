@@ -204,8 +204,9 @@ const schemas: Record<string, Schema> = {
       plans: { type: "array", items: str },
       statuses: { type: "array", items: { type: "string", enum: STATUSES } },
       updatedAt: time,
+      stored: { type: "boolean", description: "Whether state is stored for this customer." },
     },
-    ["id", "plans", "statuses", "updatedAt"],
+    ["id", "plans", "statuses", "stored"],
   ),
   CustomerPage: obj(
     {

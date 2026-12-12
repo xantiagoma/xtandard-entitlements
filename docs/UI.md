@@ -32,6 +32,38 @@ two chromes: the request's credentials decide which (`GET /config` → `mode`).
 Every mutation is a dialog with inline validation and a toast; destructive ones ask first.
 `readonly: true` on the panel hides every mutation (the API answers `423` anyway).
 
+#### Customers the panel doesn't know yet
+
+The Customers view lists what is **stored**: a customer appears once something was written for it
+(a subscription, grant, override, usage set, or a profile edit). A new tenant that only ever
+calls `check` stays invisible. Two options, on the engine or the panel (both pass them through):
+
+- **`customerSource`**: list customers from your app. The panel's list and search call it, and stored
+  state (plans, statuses) is joined in by id; a customer with nothing stored shows its default plan.
+
+  ```ts
+  createEntitlements({
+    catalog,
+    storage,
+    customerSource: {
+      async list({ limit, after, search }) {
+        const rows = await db.orgs.page({ after, search, take: limit + 1 }); // ordered by id
+        const page = rows.slice(0, limit);
+        return {
+          customers: page.map((o) => ({ id: o.id, name: o.name, email: o.billingEmail })),
+          next: rows.length > limit ? page.at(-1)!.id : undefined,
+        };
+      },
+    },
+  });
+  ```
+
+- **`registerCustomers`** (opt-in): store a customer the first time a runtime call sees an id that
+  isn't stored. `true` stores the bare id; a function returns the details to store, or `false` to
+  skip ids your app doesn't know:
+  `registerCustomers: async (id) => (await db.orgs.get(id)) ? { name: … } : false`. It runs in the
+  background, once per id, never overwrites, and fires no hooks.
+
 ![Customer detail](./assets/ui-customer-light.png)
 
 ### Customer portal

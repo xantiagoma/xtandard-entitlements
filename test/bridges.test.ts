@@ -6,6 +6,8 @@ import { createMemoryStorage as createAuditMemoryStorage } from "@xtandard/audit
 import {
   auditHooks,
   ENTITLEMENTS_AUDIT_ACTIONS,
+  ENTITLEMENTS_AUDIT_DEFAULT_EVENTS,
+  ENTITLEMENTS_AUDIT_EVENTS,
   ENTITLEMENTS_SYSTEM_ACTOR,
   entitlementsAuditActions,
   type AuditRecordInputLike,
@@ -24,7 +26,7 @@ describe("auditHooks", () => {
     const { ent } = createTestEntitlements({
       catalog: billingCatalog,
       now: START,
-      hooks: auditHooks(audit, { tenant: "acme" }),
+      hooks: auditHooks(audit, { tenant: "acme", events: ENTITLEMENTS_AUDIT_EVENTS }),
     });
     const sub = await ent.subscribe("org_1", { plan: "pro" }, { actor });
     await ent.upsertSubscription(
@@ -122,7 +124,10 @@ describe("auditHooks", () => {
     const recorded: AuditRecordInputLike[] = [];
     const { ent } = createTestEntitlements({
       catalog: billingCatalog,
-      hooks: auditHooks({ record: (i) => void recorded.push(i) }),
+      hooks: auditHooks(
+        { record: (i) => void recorded.push(i) },
+        { events: ENTITLEMENTS_AUDIT_EVENTS },
+      ),
     });
     const sub = await ent.subscribe("org_1", { plan: "pro" });
     await ent.removeSubscription("org_1", sub.id);
@@ -142,6 +147,24 @@ describe("auditHooks", () => {
     expect(Object.keys(entitlementsAuditActions("billing."))).toEqual(
       Object.keys(catalog).map((k) => k.replace(/^entitlements\./, "billing.")),
     );
+  });
+
+  test("by default, usage.set (capacity synced from the app's rows) is not recorded", async () => {
+    const record = vi.fn();
+    const { ent } = createTestEntitlements({
+      catalog: billingCatalog,
+      hooks: auditHooks({ record }),
+    });
+    await ent.subscribe("org_1", { plan: "pro" });
+    for (let n = 1; n <= 5; n++) await ent.setUsage("org_1", "seats", n);
+    await ent.resetUsage("org_1", "api_calls");
+    expect(record.mock.calls.map((c) => c[0].action)).toEqual([
+      "entitlements.subscription.changed",
+      "entitlements.usage.reset",
+    ]);
+    expect(ENTITLEMENTS_AUDIT_DEFAULT_EVENTS).not.toContain("usage.set");
+    expect(ENTITLEMENTS_AUDIT_EVENTS).toContain("usage.set");
+    expect(ENTITLEMENTS_AUDIT_DEFAULT_EVENTS).toHaveLength(ENTITLEMENTS_AUDIT_EVENTS.length - 1);
   });
 
   test("with the real @xtandard/audit and a strict action catalog", async () => {

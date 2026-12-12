@@ -136,6 +136,19 @@ export function entitlementsAuditActions<const P extends string = "entitlements.
  */
 export const ENTITLEMENTS_AUDIT_ACTIONS: EntitlementsAuditActions = entitlementsAuditActions();
 
+/** Every event type the bridge can record. */
+export const ENTITLEMENTS_AUDIT_EVENTS: readonly AfterEventType[] = Object.keys(
+  ACTION_SPECS,
+) as AfterEventType[];
+
+/**
+ * What {@link auditHooks} records by default: everything except the
+ * high-frequency `usage.set` (capacity synced from your own rows, e.g. seats
+ * = member count, would write an audit event on every change).
+ */
+export const ENTITLEMENTS_AUDIT_DEFAULT_EVENTS: readonly AfterEventType[] =
+  ENTITLEMENTS_AUDIT_EVENTS.filter((t) => t !== "usage.set");
+
 /** The actor recorded for changes made without one (billing sync, jobs). */
 export const ENTITLEMENTS_SYSTEM_ACTOR: AuditActorLike = {
   id: "system:entitlements",
@@ -149,7 +162,12 @@ export interface AuditHooksOptions {
   tenant?: string | ((event: AfterEvent) => string | undefined);
   /** Action prefix. Default `"entitlements."` (→ `entitlements.subscription.changed`). */
   actionPrefix?: string;
-  /** Only record these event types (default: all). */
+  /**
+   * Only record these event types. Default {@link ENTITLEMENTS_AUDIT_DEFAULT_EVENTS}:
+   * every control-plane change except `usage.set`, which apps that sync
+   * capacity from their own rows call on every change. Pass
+   * `ENTITLEMENTS_AUDIT_EVENTS` to record everything.
+   */
   events?: readonly AfterEventType[];
   /**
    * Actor for changes made without one (provider webhooks, jobs, scripts):
@@ -274,12 +292,12 @@ export function auditHooks(
   options: AuditHooksOptions = {},
 ): EntitlementsHooks {
   const prefix = options.actionPrefix ?? "entitlements.";
-  const only = options.events ? new Set<AfterEventType>(options.events) : undefined;
+  const only = new Set<AfterEventType>(options.events ?? ENTITLEMENTS_AUDIT_DEFAULT_EVENTS);
   const systemActor =
     options.systemActor === undefined ? ENTITLEMENTS_SYSTEM_ACTOR : options.systemActor;
   return {
     async after(event) {
-      if (only && !only.has(event.type)) return;
+      if (!only.has(event.type)) return;
       const { targets, metadata, description } = describe(event);
       const input: AuditRecordInputLike = {
         action: `${prefix}${event.type}`,

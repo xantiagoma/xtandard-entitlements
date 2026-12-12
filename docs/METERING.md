@@ -42,6 +42,9 @@ request's partial takes are being refunded).
 
 Capacity features (seats) use one counter: `consume` adds within the limit, `release` subtracts
 (clamped at 0), and `setUsage` overwrites it with your source of truth (e.g. `count(*)` of members).
+Calling `setUsage` on every change is fine: it is a counter write. The [audit bridge](./ECOSYSTEM.md)
+leaves `usage.set` out by default so it doesn't write an audit event each time; pass its `events`
+option (e.g. `ENTITLEMENTS_AUDIT_EVENTS`) to record it anyway.
 
 ## Idempotency
 
