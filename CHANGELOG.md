@@ -3,6 +3,41 @@
 All notable changes to `@xtandard/entitlements`. Versions follow ZeroVer (`0.x`); entries are
 generated from conventional commits with `changelogen` (see [Releases](./docs/RELEASES.md)).
 
+## v0.3.0
+
+[compare changes](https://github.com/xantiagoma/xtandard-entitlements/compare/v0.2.0...v0.3.0)
+
+The audit bridge works with an `@xtandard/audit` action catalog out of the box.
+
+### Features
+
+- **bridges/audit:** `ENTITLEMENTS_AUDIT_ACTIONS` lists every action `auditHooks` records (description,
+  group, target types), so `defineActions({ ...myActions, ...ENTITLEMENTS_AUDIT_ACTIONS })` accepts
+  the bridge's events under strict action checks. `entitlementsAuditActions(prefix)` builds it for a
+  custom `actionPrefix`. Structurally compatible with audit's `ActionSpec`, no runtime dependency
+  ([#31](https://github.com/xantiagoma/xtandard-entitlements/pull/31)).
+- **bridges/audit:** an `AuditCore` typed by its action catalog is accepted by `auditHooks` (it was not
+  assignable to `AuditRecorderLike`).
+
+### Changed
+
+- **bridges/audit:** changes made without an actor (provider webhooks, jobs) are recorded with
+  `ENTITLEMENTS_SYSTEM_ACTOR` (`{ id: "system:entitlements", type: "system" }`); audit rejects
+  actor-less events. Pass `systemActor: false` for the previous behaviour (the audit context's actor
+  applies).
+
+### Documentation
+
+- `docs/ECOSYSTEM.md` used `createAudit`, which doesn't exist; it's `createAuditCore`.
+- `@xtandard/permissions` and `@xtandard/events` in the README ecosystem table and the docs site's
+  landing cards ([#27](https://github.com/xantiagoma/xtandard-entitlements/pull/27),
+  [#29](https://github.com/xantiagoma/xtandard-entitlements/pull/29),
+  [#30](https://github.com/xantiagoma/xtandard-entitlements/pull/30)).
+
+### Chore
+
+- **release:** `changelogen --no-github --no-open` ([#28](https://github.com/xantiagoma/xtandard-entitlements/pull/28)).
+
 ## v0.2.0
 
 [compare changes](https://github.com/xantiagoma/xtandard-entitlements/compare/v0.1.1...v0.2.0)
