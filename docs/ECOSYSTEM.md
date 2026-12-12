@@ -9,11 +9,13 @@ Overrides, grants and plan changes are exactly what `@xtandard/audit` exists to 
 `auditHooks(audit, options)` returns `after` hooks that call `audit.record(...)` for every committed control-plane change.
 
 ```ts
-import { createAudit } from "@xtandard/audit";
+import { createAuditCore, defineActions } from "@xtandard/audit";
 import { createEntitlements } from "@xtandard/entitlements";
-import { auditHooks } from "@xtandard/entitlements/bridges/audit";
+import { auditHooks, ENTITLEMENTS_AUDIT_ACTIONS } from "@xtandard/entitlements/bridges/audit";
 
-const audit = createAudit({ storage });
+// Your own actions plus the bridge's: strict action checks accept the bridge's events.
+const actions = defineActions({ ...myActions, ...ENTITLEMENTS_AUDIT_ACTIONS });
+const audit = createAuditCore({ storage, actions });
 const ent = createEntitlements({ catalog, hooks: auditHooks(audit, { tenant: "acme" }) });
 
 await ent.grant("org_42", { feature: "ai_credits", amount: 1_000, reason: "goodwill" }, { actor });
@@ -28,15 +30,21 @@ await ent.grant("org_42", { feature: "ai_credits", amount: 1_000, reason: "goodw
 | `usage.reset` / `usage.set`         | `entitlements.usage.reset` / `…set`              | customer, feature                  |
 | `customer.updated` / `.deleted`     | `entitlements.customer.updated` / `…deleted`     | customer                           |
 
-Each record carries `occurredAt` (the change time), the `actor` when one was given (`{ id, type, name, email }` — billing changes use `{ id: "stripe", type: "billing:stripe" }`), a compact `metadata` summary (plan / version / status / quantity / provider and the previous values; grant amount and reason; override fields) and a one-line `description`.
+`ENTITLEMENTS_AUDIT_ACTIONS` lists every action in the table below, with a description, the
+`Entitlements` group and its target types. With a custom `actionPrefix`, spread
+`entitlementsAuditActions("billing.")` instead. An audit core with a `defineActions` catalog rejects
+unknown actions, so without the spread every bridge event would be refused.
 
-| Option         | Default           | Description                                       |
-| -------------- | ----------------- | ------------------------------------------------- |
-| `tenant`       | ambient context   | A tenant for every event, or `(event) => tenant`. |
-| `actionPrefix` | `"entitlements."` | Prefix of the audit action.                       |
-| `events`       | all               | Only these event types.                           |
+Each record carries `occurredAt` (the change time), the `actor` (`{ id, type, name, email }` — billing changes use `{ id: "stripe", type: "billing:stripe" }`; changes made without an actor use `ENTITLEMENTS_SYSTEM_ACTOR`, `{ id: "system:entitlements", type: "system" }`, because audit requires an actor), a compact `metadata` summary (plan / version / status / quantity / provider and the previous values; grant amount and reason; override fields) and a one-line `description`.
 
-The structural contract is `{ record(input: { tenant?, action, occurredAt?, actor?, targets?, metadata?, description? }): unknown }`. Recording errors are isolated by the engine's hook runner (`onHookError`) and never fail the mutation.
+| Option         | Default                     | Description                                                                                    |
+| -------------- | --------------------------- | ---------------------------------------------------------------------------------------------- |
+| `tenant`       | ambient context             | A tenant for every event, or `(event) => tenant`.                                              |
+| `actionPrefix` | `"entitlements."`           | Prefix of the audit action.                                                                    |
+| `events`       | all                         | Only these event types.                                                                        |
+| `systemActor`  | `ENTITLEMENTS_SYSTEM_ACTOR` | Actor for changes made without one; `false` leaves it out (the audit context's actor applies). |
+
+The structural contract is `{ record(input: { tenant?, action, occurredAt?, actor?, targets?, metadata?, description? }): unknown }`; an `AuditCore` typed by its action catalog fits it too. Recording errors are isolated by the engine's hook runner (`onHookError`) and never fail the mutation.
 
 ---
 

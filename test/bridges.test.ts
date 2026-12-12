@@ -1,7 +1,15 @@
 import { createWebhooksCore } from "@xtandard/webhooks/core";
 import { createMemoryStorage as createWebhooksMemoryStorage } from "@xtandard/webhooks/storage/memory";
 import { describe, expect, test, vi } from "vitest";
-import { auditHooks, type AuditRecordInputLike } from "../src/bridges/audit.ts";
+import { createAuditCore, defineActions } from "@xtandard/audit";
+import { createMemoryStorage as createAuditMemoryStorage } from "@xtandard/audit/storage/memory";
+import {
+  auditHooks,
+  ENTITLEMENTS_AUDIT_ACTIONS,
+  ENTITLEMENTS_SYSTEM_ACTOR,
+  entitlementsAuditActions,
+  type AuditRecordInputLike,
+} from "../src/bridges/audit.ts";
 import { ENTITLEMENTS_EVENT_TYPES, webhooksEvents } from "../src/bridges/webhooks.ts";
 import { createTestEntitlements } from "../src/testing.ts";
 import { billingCatalog } from "./billing-fixtures.ts";
@@ -71,7 +79,7 @@ describe("auditHooks", () => {
     expect(recorded[1]!.description).toBe("business: pro → active");
     expect(recorded[1]!.metadata).toMatchObject({ previous: { plan: "pro", status: "active" } });
     expect(recorded[2]!.description).toBe("business: active → canceled");
-    expect(recorded[2]!.actor).toBeUndefined();
+    expect(recorded[2]!.actor).toEqual(ENTITLEMENTS_SYSTEM_ACTOR);
     expect(recorded[4]).toMatchObject({
       targets: [
         { type: "customer" },
@@ -107,6 +115,60 @@ describe("auditHooks", () => {
     expect(record.mock.calls.map((c) => [c[0].action, c[0].tenant])).toEqual([
       ["billing.grant.created", "t:org_2"],
       ["entitlements.usage.reset", undefined],
+    ]);
+  });
+
+  test("every recorded action is in ENTITLEMENTS_AUDIT_ACTIONS, with its targets", async () => {
+    const recorded: AuditRecordInputLike[] = [];
+    const { ent } = createTestEntitlements({
+      catalog: billingCatalog,
+      hooks: auditHooks({ record: (i) => void recorded.push(i) }),
+    });
+    const sub = await ent.subscribe("org_1", { plan: "pro" });
+    await ent.removeSubscription("org_1", sub.id);
+    const g = await ent.grant("org_1", { feature: "api_calls", amount: 1 });
+    await ent.revokeGrant("org_1", g.id);
+    const o = await ent.override("org_1", { feature: "sso", enabled: true });
+    await ent.removeOverride("org_1", o.id);
+    await ent.resetUsage("org_1", "api_calls");
+    await ent.setUsage("org_1", "seats", 1);
+    await ent.updateCustomer("org_1", { name: "Acme" });
+    await ent.deleteCustomer("org_1");
+    const catalog: Record<string, { targets?: string[] }> = ENTITLEMENTS_AUDIT_ACTIONS;
+    expect(new Set(recorded.map((r) => r.action))).toEqual(new Set(Object.keys(catalog)));
+    for (const r of recorded) {
+      expect(catalog[r.action]!.targets).toEqual(r.targets!.map((t) => t.type));
+    }
+    expect(Object.keys(entitlementsAuditActions("billing."))).toEqual(
+      Object.keys(catalog).map((k) => k.replace(/^entitlements\./, "billing.")),
+    );
+  });
+
+  test("with the real @xtandard/audit and a strict action catalog", async () => {
+    const actions = defineActions({
+      "invoice.paid": { targets: ["invoice"] },
+      ...ENTITLEMENTS_AUDIT_ACTIONS,
+    });
+    const audit = createAuditCore({ storage: createAuditMemoryStorage(), actions });
+    const onHookError = vi.fn();
+    const { ent } = createTestEntitlements({
+      catalog: billingCatalog,
+      onHookError,
+      hooks: auditHooks(audit, { tenant: "acme" }),
+    });
+    const sub = await ent.subscribe("org_1", { plan: "pro" }, { actor });
+    await ent.cancelSubscription("org_1", sub.id); // no actor → the system actor
+    const g = await ent.grant("org_1", { feature: "api_calls", amount: 5 });
+    await ent.revokeGrant("org_1", g.id);
+    await ent.resetUsage("org_1", "api_calls");
+    expect(onHookError).not.toHaveBeenCalled();
+    const page = await audit.query({ tenant: "acme" });
+    expect(page.items.map((e) => [e.action, e.actor?.id]).reverse()).toEqual([
+      ["entitlements.subscription.changed", "u_1"],
+      ["entitlements.subscription.changed", "system:entitlements"],
+      ["entitlements.grant.created", "system:entitlements"],
+      ["entitlements.grant.revoked", "system:entitlements"],
+      ["entitlements.usage.reset", "system:entitlements"],
     ]);
   });
 
