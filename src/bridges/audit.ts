@@ -9,10 +9,11 @@
  *
  * @example
  * ```ts
- * import { createAudit } from "@xtandard/audit";
- * import { auditHooks } from "@xtandard/entitlements/bridges/audit";
+ * import { createAuditCore, defineActions } from "@xtandard/audit";
+ * import { auditHooks, ENTITLEMENTS_AUDIT_ACTIONS } from "@xtandard/entitlements/bridges/audit";
  *
- * const audit = createAudit({ storage });
+ * const actions = defineActions({ ...myActions, ...ENTITLEMENTS_AUDIT_ACTIONS });
+ * const audit = createAuditCore({ storage, actions });
  * const ent = createEntitlements({ catalog, hooks: auditHooks(audit, { tenant: "acme" }) });
  * // ent.grant(…) → audit event "entitlements.grant.created"
  * ```
@@ -49,10 +50,98 @@ export interface AuditRecordInputLike {
   description?: string;
 }
 
-/** Anything with an `@xtandard/audit`-compatible `record`. */
+/**
+ * Anything with an `@xtandard/audit`-compatible `record`; the bridge calls it
+ * with an {@link AuditRecordInputLike}. The parameter is typed `never` so a
+ * core typed by its action catalog (`createAuditCore({ actions })`, whose
+ * `record` only accepts that catalog's actions) is accepted too.
+ */
 export interface AuditRecorderLike {
-  record(input: AuditRecordInputLike): unknown;
+  record(input: never): unknown;
 }
+
+/**
+ * One audit action's catalog entry (structurally compatible with
+ * `@xtandard/audit`'s `ActionSpec`, so it spreads into `defineActions`).
+ */
+export interface AuditActionSpecLike {
+  description?: string;
+  /** UI grouping label. */
+  group?: string;
+  /** Target types this action carries. */
+  targets?: string[];
+}
+
+/** Every audit action the bridge records with a given prefix. */
+export type EntitlementsAuditActions<P extends string = "entitlements."> = {
+  [K in AfterEventType as `${P}${K}`]: AuditActionSpecLike;
+};
+
+const ACTION_SPECS: { [K in AfterEventType]: Required<Omit<AuditActionSpecLike, "group">> } = {
+  "subscription.changed": {
+    description: "A subscription was created or changed (plan, status or quantity)",
+    targets: ["customer", "subscription"],
+  },
+  "subscription.removed": {
+    description: "A subscription was removed",
+    targets: ["customer", "subscription"],
+  },
+  "grant.created": {
+    description: "A grant (extra allowance or credits) was created",
+    targets: ["customer", "grant", "feature"],
+  },
+  "grant.revoked": {
+    description: "A grant was revoked",
+    targets: ["customer", "grant", "feature"],
+  },
+  "override.created": {
+    description: "A per-customer feature override was set",
+    targets: ["customer", "override", "feature"],
+  },
+  "override.removed": {
+    description: "A per-customer feature override was removed",
+    targets: ["customer", "override", "feature"],
+  },
+  "usage.reset": { description: "A feature's usage was reset", targets: ["customer", "feature"] },
+  "usage.set": { description: "A feature's usage was set", targets: ["customer", "feature"] },
+  "customer.updated": { description: "A customer was updated", targets: ["customer"] },
+  "customer.deleted": { description: "A customer was deleted", targets: ["customer"] },
+};
+
+/**
+ * The audit action catalog for a custom `actionPrefix` (see
+ * {@link ENTITLEMENTS_AUDIT_ACTIONS} for the default prefix).
+ *
+ * @example
+ * ```ts
+ * const actions = defineActions({ ...myActions, ...entitlementsAuditActions("billing.") });
+ * auditHooks(audit, { actionPrefix: "billing." });
+ * ```
+ */
+export function entitlementsAuditActions<const P extends string = "entitlements.">(
+  prefix: P = "entitlements." as P,
+): EntitlementsAuditActions<P> {
+  const out: Record<string, AuditActionSpecLike> = {};
+  for (const [type, spec] of Object.entries(ACTION_SPECS)) {
+    out[`${prefix}${type}`] = { ...spec, targets: [...spec.targets], group: "Entitlements" };
+  }
+  return out as EntitlementsAuditActions<P>;
+}
+
+/**
+ * Every audit action {@link auditHooks} records (default `"entitlements."`
+ * prefix), with descriptions and target types. Spread it into your
+ * `@xtandard/audit` catalog so the bridge's events pass strict action checks:
+ * `defineActions({ ...myActions, ...ENTITLEMENTS_AUDIT_ACTIONS })`.
+ */
+export const ENTITLEMENTS_AUDIT_ACTIONS: EntitlementsAuditActions = entitlementsAuditActions();
+
+/** The actor recorded for changes made without one (billing sync, jobs). */
+export const ENTITLEMENTS_SYSTEM_ACTOR: AuditActorLike = {
+  id: "system:entitlements",
+  type: "system",
+  name: "@xtandard/entitlements",
+};
 
 /** Options for {@link auditHooks}. */
 export interface AuditHooksOptions {
@@ -62,6 +151,13 @@ export interface AuditHooksOptions {
   actionPrefix?: string;
   /** Only record these event types (default: all). */
   events?: readonly AfterEventType[];
+  /**
+   * Actor for changes made without one (provider webhooks, jobs, scripts):
+   * `@xtandard/audit` rejects events without an actor. Default
+   * {@link ENTITLEMENTS_SYSTEM_ACTOR}; `false` leaves it out, so the audit
+   * log's ambient context actor applies.
+   */
+  systemActor?: AuditActorLike | false;
 }
 
 const actorOf = (actor: Actor | null): AuditActorLike | undefined => {
@@ -169,7 +265,8 @@ function describe(event: AfterEvent): {
 /**
  * `after` hooks that record entitlements changes as audit events
  * (`entitlements.<event type>`, the customer and the changed object as
- * targets, a compact metadata summary). Recording errors are isolated by the
+ * targets, a compact metadata summary). The actions are listed in
+ * {@link ENTITLEMENTS_AUDIT_ACTIONS}. Recording errors are isolated by the
  * engine's hook runner (`onHookError`).
  */
 export function auditHooks(
@@ -178,6 +275,8 @@ export function auditHooks(
 ): EntitlementsHooks {
   const prefix = options.actionPrefix ?? "entitlements.";
   const only = options.events ? new Set<AfterEventType>(options.events) : undefined;
+  const systemActor =
+    options.systemActor === undefined ? ENTITLEMENTS_SYSTEM_ACTOR : options.systemActor;
   return {
     async after(event) {
       if (only && !only.has(event.type)) return;
@@ -191,9 +290,9 @@ export function auditHooks(
       };
       const tenant = typeof options.tenant === "function" ? options.tenant(event) : options.tenant;
       if (tenant) input.tenant = tenant;
-      const actor = actorOf(event.actor);
+      const actor = actorOf(event.actor) ?? (systemActor ? { ...systemActor } : undefined);
       if (actor) input.actor = actor;
-      await audit.record(input);
+      await audit.record(input as never);
     },
   };
 }

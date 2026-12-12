@@ -4,11 +4,18 @@
  *
  * @module bridges/audit
  */
-export { auditHooks } from "./bridges/audit.ts";
+export {
+  auditHooks,
+  ENTITLEMENTS_AUDIT_ACTIONS,
+  ENTITLEMENTS_SYSTEM_ACTOR,
+  entitlementsAuditActions,
+} from "./bridges/audit.ts";
 export type {
+  AuditActionSpecLike,
   AuditActorLike,
   AuditHooksOptions,
   AuditRecorderLike,
   AuditRecordInputLike,
   AuditTargetLike,
+  EntitlementsAuditActions,
 } from "./bridges/audit.ts";

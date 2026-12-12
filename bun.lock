@@ -35,6 +35,7 @@
         "@types/react-dom": "^19.0.0",
         "@vitejs/plugin-react": "^4.3.4",
         "@vitest/coverage-v8": "^4.1.6",
+        "@xtandard/audit": "^0.2.0",
         "@xtandard/flags": "^0.1.11",
         "@xtandard/webhooks": "^0.1.4",
         "better-auth": "^1.7.27",
@@ -620,6 +621,8 @@
     "@voidzero-dev/vite-plus-win32-arm64-msvc": ["@voidzero-dev/vite-plus-win32-arm64-msvc@0.1.24", "", { "os": "win32", "cpu": "arm64" }, "sha512-G+/lhLKVjyn3FmgXX8jeWgq7RcE5O1kdR7QyFayQOdlMX/ZRkvUwQD7bFaqhKzgJM6Oj3a1FH3HQPYk5QOYuCQ=="],
 
     "@voidzero-dev/vite-plus-win32-x64-msvc": ["@voidzero-dev/vite-plus-win32-x64-msvc@0.1.24", "", { "os": "win32", "cpu": "x64" }, "sha512-b0e5XohEV1w/RdzAtv8/Hm6tvHPXouPtBNsljjW/lDJZq3NCLND5s6lqe8H4IenrgmKSoqakHWtlqJqM36cFbw=="],
+
+    "@xtandard/audit": ["@xtandard/audit@0.2.0", "", { "dependencies": { "@xtandard/kit": "^0.1.1", "valibot": "^1.0.0", "wouter": "^3.10.0" }, "peerDependencies": { "@libsql/client": "0.15.15", "aws4fetch": "^1.0.0", "drizzle-orm": ">=0.44.0 || >=1.0.0-0", "elysia": "^1.0.0 || ^2.0.0-0", "express": "^4.0.0 || ^5.0.0", "hono": "^4.0.0", "mongodb": "^5.0.0 || ^6.0.0", "pg": "^8.0.0", "react": "^18.0.0 || ^19.0.0", "react-dom": "^18.0.0 || ^19.0.0", "redis": "^4.0.0 || ^5.0.0", "unstorage": "^1.0.0" }, "optionalPeers": ["@libsql/client", "aws4fetch", "drizzle-orm", "elysia", "express", "hono", "mongodb", "pg", "react", "react-dom", "redis", "unstorage"], "bin": { "xtandard-audit": "bin/xtandard-audit.mjs" } }, "sha512-h5n3627xi0fT2LokBX33Lafy5IBuQajiF1zHBMMnOZTtn1pYLquYqc2pCUme/Bp8TeWob9Tv4CoSnr92ZE+Hsw=="],
 
     "@xtandard/flags": ["@xtandard/flags@0.1.11", "", { "dependencies": { "ohash": "^2.0.11", "valibot": "^1.0.0", "wouter": "^3.10.0" }, "peerDependencies": { "@libsql/client": "0.15.15", "@openfeature/server-sdk": "^1.0.0", "drizzle-orm": ">=0.44.0 || >=1.0.0-0", "elysia": "^1.0.0 || ^2.0.0-0", "express": "^4.0.0 || ^5.0.0", "hono": "^4.0.0", "mongodb": "^5.0.0 || ^6.0.0", "pg": "^8.0.0", "react": "^18.0.0 || ^19.0.0", "react-dom": "^18.0.0 || ^19.0.0", "redis": "^4.0.0 || ^5.0.0", "sift": "^16.0.0 || ^17.0.0", "unstorage": "^1.0.0" }, "optionalPeers": ["@libsql/client", "@openfeature/server-sdk", "drizzle-orm", "elysia", "express", "hono", "mongodb", "pg", "react", "react-dom", "redis", "sift", "unstorage"], "bin": { "xtandard-flags": "bin/xtandard-flags.mjs" } }, "sha512-T7djmfRJgh58ww+1wHBYztI8TSNRSiTuSi9MyrM1AotmGT2chr5OK+EnT5Jb6YgCtsM5CNSiswCVuNUko94qag=="],
 
