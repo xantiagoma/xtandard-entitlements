@@ -1,5 +1,6 @@
 import {
   createAuditCore,
+  createRecorder,
   defineActions,
   type AuditActionSpecs,
   type AuditCore,
@@ -42,4 +43,11 @@ test("auditHooks takes a typed core and an untyped AuditCore", () => {
   auditHooks(typed);
   const untyped: AuditCore = typed;
   auditHooks(untyped);
+});
+
+test("auditHooks takes a buffered createRecorder (sync record) over a typed core, no cast", () => {
+  const actions = defineActions({ "invoice.paid": {}, ...ENTITLEMENTS_AUDIT_ACTIONS });
+  const core = createAuditCore({ storage: createMemoryStorage(), actions });
+  auditHooks(createRecorder(core));
+  auditHooks(createRecorder(createAuditCore({ storage: createMemoryStorage() })));
 });
