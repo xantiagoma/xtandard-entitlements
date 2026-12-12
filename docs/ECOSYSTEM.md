@@ -31,7 +31,7 @@ await ent.grant("org_42", { feature: "ai_credits", amount: 1_000, reason: "goodw
 | `customer.updated` / `.deleted`     | `entitlements.customer.updated` / `…deleted`     | customer                           |
 
 `ENTITLEMENTS_AUDIT_ACTIONS` lists every action in the table below, with a description, the
-`Entitlements` group and its target types. With a custom `actionPrefix`, spread
+`Entitlements` group and its target types. It satisfies audit's shared `AuditActionSpecs` type (0.3.0+) without importing it. With a custom `actionPrefix`, spread
 `entitlementsAuditActions("billing.")` instead. An audit core with a `defineActions` catalog rejects
 unknown actions, so without the spread every bridge event would be refused.
 
