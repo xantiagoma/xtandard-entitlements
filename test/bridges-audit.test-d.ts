@@ -1,6 +1,13 @@
-import { defineActions } from "@xtandard/audit";
+import {
+  createAuditCore,
+  defineActions,
+  type AuditActionSpecs,
+  type AuditCore,
+} from "@xtandard/audit";
+import { createMemoryStorage } from "@xtandard/audit/storage/memory";
 import { expectTypeOf, test } from "vitest";
 import {
+  auditHooks,
   ENTITLEMENTS_AUDIT_ACTIONS,
   entitlementsAuditActions,
 } from "../src/entry-bridges-audit.ts";
@@ -22,4 +29,17 @@ test("the bridge catalog spreads into defineActions with literal action names", 
   >();
   const billing = defineActions({ ...entitlementsAuditActions("billing.") });
   expectTypeOf<"billing.grant.created">().toMatchTypeOf<keyof typeof billing>();
+});
+
+test("the bridge catalog satisfies audit's shared AuditActionSpecs", () => {
+  expectTypeOf(ENTITLEMENTS_AUDIT_ACTIONS).toMatchTypeOf<AuditActionSpecs>();
+  expectTypeOf(entitlementsAuditActions("billing.")).toMatchTypeOf<AuditActionSpecs>();
+});
+
+test("auditHooks takes a typed core and an untyped AuditCore", () => {
+  const actions = defineActions({ "invoice.paid": {}, ...ENTITLEMENTS_AUDIT_ACTIONS });
+  const typed = createAuditCore({ storage: createMemoryStorage(), actions });
+  auditHooks(typed);
+  const untyped: AuditCore = typed;
+  auditHooks(untyped);
 });
