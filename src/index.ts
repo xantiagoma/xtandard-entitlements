@@ -222,7 +222,7 @@ export type {
 } from "./server/routes.ts";
 export { buildOpenApiDocument } from "./server/openapi.ts";
 export type { OpenApiOptions } from "./server/openapi.ts";
-export type { EntitlementsCorsOptions } from "./server/cors.ts";
+export type { EntitlementsCorsOptions, EntitlementsCsrfOptions } from "./server/cors.ts";
 
 // Portal tokens (ADR 0010)
 export {

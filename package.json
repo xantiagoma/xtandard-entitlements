@@ -594,7 +594,7 @@
     "typecheck:consumer": "tsc -p test/consumer-elysia2/tsconfig.json && tsc -p test/consumer-elysia2/tsconfig.nodenext.json"
   },
   "dependencies": {
-    "@xtandard/kit": "^0.1.5",
+    "@xtandard/kit": "^0.1.7",
     "valibot": "^1.0.0",
     "wouter": "^3.10.0"
   },
