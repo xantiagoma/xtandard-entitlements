@@ -3,6 +3,32 @@
 All notable changes to `@xtandard/entitlements`. Versions follow ZeroVer (`0.x`); entries are
 generated from conventional commits with `changelogen` (see [Releases](./docs/RELEASES.md)).
 
+## v0.4.1
+
+[compare changes](https://github.com/xantiagoma/xtandard-entitlements/compare/v0.4.0...v0.4.1)
+
+Adopts `@xtandard/kit` 0.1.7 ([#36](https://github.com/xantiagoma/xtandard-entitlements/pull/36)).
+
+### Security
+
+- **CSRF protection, on by default.** The panel refuses a cross-site form-style mutation (a `POST` a
+  browser sends without a CORS preflight: no or a form / `text/plain` `Content-Type`, no bearer
+  token) with `403 { code: "CSRF" }`. It lets the request through when the browser marks it
+  same-origin, or when its `Origin` is the panel's host, is listed in `csrf.allowedOrigins`, or is
+  allowed by the panel's `cors`. JSON, `PUT`/`PATCH`/`DELETE`, bearer / API-key, portal-token and
+  non-browser requests (billing webhooks) pass. New panel option
+  `csrf?: EntitlementsCsrfOptions | false`; see "CSRF" in `docs/AUTH.md`.
+- The bundled UI and the React embed send `X-Xtandard-Csrf` on bodyless `POST`s, so cross-origin
+  embeds whose CORS lives in the host framework keep working.
+
+### Features
+
+- **counters/drizzle:** `run` sends every operation through your runner, the same option as
+  `createDrizzleStorage({ run })` (now in kit), e.g. a transaction that sets the tenant for
+  row-level security. Documented in `docs/STORAGE.md`.
+- **auth/delegated:** `authenticate(request, ctx, context)` receives the framework context (Elysia's
+  `derive` context, Hono's `c`, Express's `req`) through the kit adapters. Example in `docs/AUTH.md`.
+
 ## v0.4.0
 
 [compare changes](https://github.com/xantiagoma/xtandard-entitlements/compare/v0.3.1...v0.4.0)
