@@ -21,7 +21,7 @@ import type { AnyCatalog } from "../catalog.ts";
 import type { Duration } from "../duration.ts";
 import { createEntitlements, type Entitlements, type EntitlementsOptions } from "../engine.ts";
 import { normalizeBasePath } from "@xtandard/kit/server";
-import type { EntitlementsCorsOptions } from "./cors.ts";
+import type { EntitlementsCorsOptions, EntitlementsCsrfOptions } from "./cors.ts";
 import { buildOpenApiDocument } from "./openapi.ts";
 import { createApiRouter, type ApiContext, type EntitlementsPortalOptions } from "./routes.ts";
 
@@ -71,6 +71,16 @@ export interface EntitlementsPanelOptions<C extends AnyCatalog = AnyCatalog> ext
    */
   cors?: EntitlementsCorsOptions;
   /**
+   * CSRF check for mutations (on by default). A cross-site form-style request
+   * (a `POST` a browser sends without a preflight: no or a form / `text/plain`
+   * `Content-Type`, no bearer token) gets `403 { code: "CSRF" }` unless the
+   * browser says it is same-origin or its `Origin` is the panel's host, in
+   * `allowedOrigins`, or allowed by `cors`. JSON, `PUT`/`PATCH`/`DELETE`,
+   * bearer / API-key and non-browser requests (billing webhooks) pass.
+   * `false` turns it off. See `docs/AUTH.md`.
+   */
+  csrf?: EntitlementsCsrfOptions | false;
+  /**
    * Run `engine.sweep()` (release expired reservations) on this interval. The
    * timer is `unref()`ed — it never keeps the process alive. Default: off.
    */
@@ -108,6 +118,7 @@ const PANEL_KEYS = new Set([
   "logoUrl",
   "uiDir",
   "cors",
+  "csrf",
   "sweepInterval",
 ]);
 
@@ -187,6 +198,7 @@ export function createFetchHandler<const C extends AnyCatalog = AnyCatalog>(
     globalName: "__ENTITLEMENTS_CONFIG__",
     uiDir,
     ...(options.cors ? { cors: options.cors } : {}),
+    ...(options.csrf !== undefined ? { csrf: options.csrf } : {}),
     api: router.handle,
     openapi,
     tasks,

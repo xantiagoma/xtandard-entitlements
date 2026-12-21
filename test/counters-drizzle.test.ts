@@ -29,6 +29,63 @@ async function sqliteStore(now?: () => number) {
 }
 
 runCounterContractTests("drizzle (pg/pglite)", () => pgStore(), { keys: true, concurrency: 20 });
+
+/** Every operation through a transaction runner (`run`), as for row-level security. */
+async function pgRunStore(now?: () => number) {
+  const table = pgCountersTable(uniqueTable("counters"));
+  await pglite().exec(createTableSql(table));
+  const db = drizzle(pglite());
+  return createDrizzleCounterStore({
+    db,
+    table,
+    now,
+    run: (fn) => db.transaction((tx) => fn(tx)),
+  });
+}
+runCounterContractTests("drizzle (pg/pglite, run in a transaction)", () => pgRunStore(), {
+  keys: true,
+});
+
+describe("drizzle counters: run", () => {
+  test("every operation goes through the runner, on the db it passes", async () => {
+    const table = pgCountersTable(uniqueTable("counters"));
+    await pglite().exec(createTableSql(table));
+    const db = drizzle(pglite());
+    let calls = 0;
+    let rollback = false;
+    const c = createDrizzleCounterStore({
+      db,
+      table,
+      run: (fn) => {
+        calls++;
+        return db
+          .transaction(async (tx) => {
+            const out = await fn(tx);
+            if (rollback) tx.rollback();
+            return out;
+          })
+          .catch((error: unknown) => {
+            if (rollback) return undefined as never;
+            throw error;
+          });
+      },
+    });
+    await c.add("usage/a", 2);
+    expect(await c.get(["usage/a"])).toEqual([2]);
+    expect(calls).toBe(2);
+    rollback = true;
+    await c.add("usage/a", 5); // rolled back by the runner: ran inside its transaction
+    rollback = false;
+    expect(await c.get(["usage/a"])).toEqual([2]);
+    await c.set("cap/s", 1);
+    expect(await c.claim("idem/x", 1_000)).toBe(true);
+    await c.release("idem/x");
+    expect((await c.keys("")).sort()).toEqual(["cap/s", "usage/a"]);
+    await c.delete(["cap/s"]);
+    await c.purgeExpired();
+    expect(calls).toBe(10);
+  });
+});
 runCounterContractTests("drizzle (sqlite/libsql)", () => sqliteStore(), { keys: true });
 
 for (const [name, make] of [

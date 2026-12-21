@@ -141,3 +141,21 @@ describe("table factories — shape", () => {
     expect(() => sqliteCountersTable("c", { extraIndexes: () => [] })).not.toThrow();
   });
 });
+
+describe("drizzle storage: run (kit option, through the entitlements wrapper)", () => {
+  test("every operation goes through the runner, on the db it passes", async () => {
+    const db = drizzle(pglite());
+    let calls = 0;
+    const storage = createDrizzleStorage({
+      db,
+      table: await pgTable(),
+      run: (fn) => {
+        calls++;
+        return db.transaction((tx) => fn(tx));
+      },
+    });
+    await storage.setItem("customers/a", { id: "a" });
+    expect(await storage.getItem("customers/a")).toEqual({ id: "a" });
+    expect(calls).toBeGreaterThanOrEqual(2);
+  });
+});

@@ -12,3 +12,4 @@
  */
 
 export type { CorsOptions as EntitlementsCorsOptions } from "@xtandard/kit/server";
+export type { CsrfOptions as EntitlementsCsrfOptions } from "@xtandard/kit/server";

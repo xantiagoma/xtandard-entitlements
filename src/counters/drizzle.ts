@@ -52,6 +52,15 @@ export interface DrizzleCounterStoreOptions {
   dialect?: DrizzleDialect;
   /** Clock (unix ms) for expiry hints and claim TTLs. Default `Date.now`. */
   now?: () => number;
+  /**
+   * Run each operation through your own runner instead of on `db` directly,
+   * like `createDrizzleStorage({ run })`: a transaction that sets the tenant
+   * first (`SET LOCAL`, `set_config(…, true)`) for row-level security, a
+   * read-replica router, a retry wrapper. Called once per operation; every
+   * statement of it runs on the `db` passed to `fn`. `db` is then only read
+   * for the dialect.
+   */
+  run?: <T>(fn: (db: unknown) => Promise<T>) => Promise<T>;
 }
 
 /** A Drizzle {@link CounterStore} with `keys` and an expired-row sweep. */
@@ -72,10 +81,20 @@ function selectRows(result: unknown): Array<Record<string, unknown>> {
 export function createDrizzleCounterStore(
   options: DrizzleCounterStoreOptions,
 ): DrizzleCounterStore {
-  const db = options.db as DrizzleLikeDatabase;
+  const rootDb = options.db as DrizzleLikeDatabase;
   const { table } = options;
   const dialect =
-    options.dialect ?? detectDrizzleDialect(db, "@xtandard/entitlements/counters/drizzle");
+    options.dialect ?? detectDrizzleDialect(rootDb, "@xtandard/entitlements/counters/drizzle");
+  const runner = options.run;
+  /**
+   * One operation, on `db` or inside the caller's runner. Drizzle queries are
+   * lazy thenables: awaiting inside makes them execute within the runner
+   * (e.g. before its transaction commits).
+   */
+  const exec = <T>(fn: (db: DrizzleLikeDatabase) => PromiseLike<T>): Promise<T> =>
+    runner
+      ? runner(async (d) => await fn(d as DrizzleLikeDatabase))
+      : (async () => await fn(rootDb))();
   const now = options.now ?? Date.now;
   const mysql = dialect === "mysql";
   const q = (name: string): string => (mysql ? `\`${name}\`` : `"${name}"`);
@@ -102,6 +121,7 @@ export function createDrizzleCounterStore(
 
   /** MySQL: run `upsert` and read `applied`/`value` back under the same row lock. */
   async function mysqlUpsert(
+    db: DrizzleLikeDatabase,
     key: string,
     insert: { value: number; applied: number; expiresAt: number | null },
     set: { applied: string; value: string; expiresAt: string },
@@ -129,6 +149,7 @@ export function createDrizzleCounterStore(
 
   /** Postgres / SQLite: one upsert with `RETURNING`. */
   async function returningUpsert(
+    db: DrizzleLikeDatabase,
     key: string,
     insert: { value: number; applied: number; expiresAt: number | null },
     set: { applied: string; value: string; expiresAt: string },
@@ -152,10 +173,12 @@ export function createDrizzleCounterStore(
   return {
     async get(keys) {
       if (keys.length === 0) return [];
-      const rows = (await db
-        .select({ key: table.key, value: table.value })
-        .from(table)
-        .where(and(inArray(table.key, [...keys]), live(now()))!)) as Array<{
+      const rows = (await exec((db) =>
+        db
+          .select({ key: table.key, value: table.value })
+          .from(table)
+          .where(and(inArray(table.key, [...keys]), live(now()))!),
+      )) as Array<{
         key: unknown;
         value: unknown;
       }>;
@@ -165,33 +188,37 @@ export function createDrizzleCounterStore(
 
     async add(key, amount, opts = {}) {
       const built = counterAddSql(cols, amount, opts, now(), mysql);
-      return upsert(key, built.insert, built.set);
+      return exec((db) => upsert(db, key, built.insert, built.set));
     },
 
     async set(key, value, opts = {}) {
       assertAmount(value);
       const expiresAt = opts.expiresAt === undefined ? null : Math.trunc(opts.expiresAt);
-      const insert = db.insert(table).values({ key, value, applied: 0, expiresAt });
       const set = { value, applied: 0, expiresAt };
-      if (mysql) await insert.onDuplicateKeyUpdate!({ set });
-      else await insert.onConflictDoUpdate!({ target: table.key, set });
+      await exec(async (db) => {
+        const insert = db.insert(table).values({ key, value, applied: 0, expiresAt });
+        if (mysql) await insert.onDuplicateKeyUpdate!({ set });
+        else await insert.onConflictDoUpdate!({ target: table.key, set });
+      });
     },
 
     async claim(key, ttlMs) {
       const t = now();
       const until = Math.trunc(t + ttlMs);
       const set = claimSql(cols, t, until, mysql);
-      const r = await upsert(CLAIM_PREFIX + key, { value: 0, applied: 1, expiresAt: until }, set);
+      const r = await exec((db) =>
+        upsert(db, CLAIM_PREFIX + key, { value: 0, applied: 1, expiresAt: until }, set),
+      );
       return r.applied === 1;
     },
 
     async release(key) {
-      await db.delete(table).where(sql`${table.key} = ${CLAIM_PREFIX + key}`);
+      await exec((db) => db.delete(table).where(sql`${table.key} = ${CLAIM_PREFIX + key}`));
     },
 
     async delete(keys) {
       if (keys.length === 0) return;
-      await db.delete(table).where(inArray(table.key, [...keys]));
+      await exec((db) => db.delete(table).where(inArray(table.key, [...keys])));
     },
 
     async keys(prefix) {
@@ -201,21 +228,25 @@ export function createDrizzleCounterStore(
           : mysql
             ? mysqlPrefixRange(prefix)
             : sql`${table.key} like ${`${escapeLike(prefix)}%`} escape '!'`;
-      const rows = (await db
-        .select({ key: table.key })
-        .from(table)
-        .where(and(match, sql`${table.value} <> 0`, live(now()))!)) as Array<{ key: unknown }>;
+      const rows = (await exec((db) =>
+        db
+          .select({ key: table.key })
+          .from(table)
+          .where(and(match, sql`${table.value} <> 0`, live(now()))!),
+      )) as Array<{ key: unknown }>;
       return rows
         .map((r) => String(r.key))
         .filter((k) => k.startsWith(prefix) && !k.startsWith(CLAIM_PREFIX));
     },
 
     async purgeExpired() {
-      await db
-        .delete(table)
-        .where(
-          sql`${table.expiresAt} is not null and ${table.expiresAt} <= ${sql.raw(String(Math.trunc(now())))}`,
-        );
+      await exec((db) =>
+        db
+          .delete(table)
+          .where(
+            sql`${table.expiresAt} is not null and ${table.expiresAt} <= ${sql.raw(String(Math.trunc(now())))}`,
+          ),
+      );
     },
   };
 }

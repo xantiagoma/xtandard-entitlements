@@ -84,6 +84,44 @@ The integration point for the auth your app already has — the panel never sees
 your resolved principal. For service-to-service calls to the runtime API (`/api/v1/*`), resolve an
 API key to a principal with the `runtime-service` role.
 
+#### Reusing the user your framework already resolved
+
+`authenticate(request, ctx, context)` also receives the framework context the request arrived with,
+so a session your middleware already loaded is reused, not looked up again:
+
+| Adapter                                                  | `ctx`                                                          |
+| -------------------------------------------------------- | -------------------------------------------------------------- |
+| `entitlementsElysia` (`/elysia`, `/elysia2`)             | Elysia's handler context, with what `derive` / `resolve` added |
+| `entitlementsPanel` from `/hono`                         | `c`: read `c.get("user")`, `c.var`                             |
+| `entitlementsPanel` from `/express`                      | `req`: `req.user` (passport), `req.res.locals`                 |
+| `Bun.serve`, `Elysia.mount` (`/elysia`'s panel), Next.js | `undefined`: read the `request`                                |
+
+`context` is `{ adapter, ctx }`, for one provider that serves several frameworks. Type `ctx` with the
+generic:
+
+```ts
+import { Elysia } from "elysia";
+import { delegatedAuth } from "@xtandard/entitlements/auth/delegated";
+import { entitlementsElysia } from "@xtandard/entitlements/elysia";
+
+const app = new Elysia()
+  // resolve the session once, for the whole app
+  .derive(async ({ headers }) => ({ user: await sessionUser(headers.cookie) }))
+  .use(
+    entitlementsElysia({
+      entitlements: ent,
+      auth: delegatedAuth<{ user: { id: string; email?: string } | null }>({
+        authenticate: (_request, ctx) =>
+          ctx?.user ? { id: ctx.user.id, email: ctx.user.email } : null,
+      }),
+    }),
+  );
+```
+
+With Hono: `delegatedAuth<Context>({ authenticate: (_request, c) => c?.get("user") ?? null })`. If
+you build your own `Request` for the panel (a custom adapter), attach the context with
+`setRequestContext(request, ctx)` from `@xtandard/kit/adapters/node`.
+
 ## Wiring
 
 ```ts
@@ -106,3 +144,40 @@ Order of evaluation per request:
 
 `/config` is public too but _does_ authenticate softly: it reports `authenticated`, the
 `principal` and `mode: "admin" | "portal"` so the SPA can render the right chrome.
+
+## CSRF
+
+Cookie and `Basic` sessions make every panel mutation a CSRF target: a page on another site could
+post a form to the panel and the browser would attach the credentials. The panel checks every
+request that is not `GET`, `HEAD` or `OPTIONS` before the API runs. **It is on by default.**
+
+A mutation gets `403 { code: "CSRF" }` when a browser could have sent it cross-site without a CORS
+preflight (a `POST` with no `Content-Type`, or a form / `text/plain` one, and no bearer token) and
+nothing marks it as trusted. It passes when:
+
+- it carries `Authorization: Bearer …` (an API key, a portal token): browsers never add one themselves;
+- it was preflighted: JSON, `PUT` / `PATCH` / `DELETE`, or the `X-Xtandard-Csrf` header (the bundled
+  UI and the React embeds send it on bodyless `POST`s);
+- the browser says it is same-origin (`Sec-Fetch-Site`), or its `Origin` is the panel's host;
+- its `Origin` is in `csrf.allowedOrigins` or allowed by the panel's `cors`;
+- it isn't from a browser (no `Origin`, no `Sec-Fetch-Site`): curl, your backend, billing webhooks.
+
+```ts
+entitlementsPanel({
+  catalog,
+  auth,
+  csrf: { allowedOrigins: ["https://app.example.com"] }, // or (origin) => boolean
+  // csrf: false, // only if something else already guards mutations
+});
+```
+
+- **Same origin** (the panel mounted in your app): nothing to do.
+- **Behind a proxy:** nothing to do for current browsers; for older ones, pass the public host as
+  `Host` or `X-Forwarded-Host`.
+- **A cross-origin embed with cookies** (portal or React embeds on `app.example.com`, the panel on
+  `api.example.com`): set the panel's `cors: { origin: ["https://app.example.com"], credentials: true }`
+  and that origin is trusted. If your framework handles CORS instead, everything the embeds send
+  passes from 0.4.1 on (they add `X-Xtandard-Csrf`); with older embeds, list the origin in
+  `csrf.allowedOrigins`.
+- Routes you serve **before** the panel (your own handlers in front of it) aren't covered: guard them
+  with `checkCsrf(request, csrf, cors)` from `@xtandard/kit/server`.

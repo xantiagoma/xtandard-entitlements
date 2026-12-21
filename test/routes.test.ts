@@ -814,3 +814,48 @@ describe("createFetchHandler", () => {
     expect(warnings.length).toBeGreaterThan(0);
   });
 });
+
+describe("CSRF (kit panel check, on by default)", () => {
+  const evil = { origin: "https://evil.test", "sec-fetch-site": "cross-site" };
+  const sweep = (headers: Record<string, string>) =>
+    req("POST", "/api/reservations/sweep", undefined, headers);
+  const formGrant = (headers: Record<string, string>) =>
+    new Request("http://localhost/api/customers/org_1/grants", {
+      method: "POST",
+      headers: { "content-type": "text/plain", ...headers },
+      body: JSON.stringify({ feature: "api_calls", amount: 5 }),
+    });
+
+  test("a cross-site bodyless POST and a text/plain JSON body are refused", async () => {
+    const { panel, ent } = testPanel();
+    const res = await panel.fetch(sweep(evil));
+    expect(res.status).toBe(403);
+    expect(await body(res)).toMatchObject({ code: "CSRF" });
+    expect((await panel.fetch(formGrant(evil))).status).toBe(403);
+    expect(await ent.getCustomer("org_1")).toBeNull();
+  });
+
+  test("JSON, same-origin, bearer and non-browser requests pass", async () => {
+    const { panel } = testPanel();
+    const grant = { feature: "api_calls", amount: 5 };
+    expect(
+      (await panel.fetch(req("POST", "/api/customers/org_1/grants", grant, evil))).status,
+    ).toBe(201);
+    expect((await panel.fetch(sweep({ "sec-fetch-site": "same-origin" }))).status).toBe(200);
+    expect((await panel.fetch(sweep({ origin: "http://localhost" }))).status).toBe(200);
+    expect((await panel.fetch(sweep({ ...evil, authorization: "Bearer t" }))).status).not.toBe(403);
+    expect((await panel.fetch(sweep({ ...evil, "x-xtandard-csrf": "1" }))).status).toBe(200);
+    expect(await panel.fetch(sweep({}))).toHaveProperty("status", 200);
+  });
+
+  test("csrf.allowedOrigins, cors origins and csrf: false", async () => {
+    for (const opts of [
+      { csrf: { allowedOrigins: ["https://evil.test"] } },
+      { cors: { origin: ["https://evil.test"], credentials: true } },
+      { csrf: false as const },
+    ]) {
+      const { panel } = testPanel(opts);
+      expect((await panel.fetch(sweep(evil))).status).toBe(200);
+    }
+  });
+});

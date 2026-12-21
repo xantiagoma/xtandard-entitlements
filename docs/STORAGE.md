@@ -35,6 +35,26 @@ Default names say entitlements: the SQL table is `xtandard_entitlements_kv`, the
 
 The drivers are [`@xtandard/kit`](https://me.xantiagoma.com/xtandard-kit/)'s, shared by every xtandard product; each `@xtandard/entitlements/storage/*` subpath is a thin wrapper that passes the names above and its own import path for error messages. Conventions: borrowed clients are never closed; optional peers (and `bun:sqlite`) load lazily on first use with an actionable error naming the package to install, so importing a subpath never loads its peer; `close()` only closes what the adapter opened; a failed connect or DDL is retried on the next call.
 
+### Drizzle: every operation through your runner (row-level security)
+
+`createDrizzleStorage` and `createDrizzleCounterStore` take `run`: each operation (`getItem`,
+`setItem`, `compareAndSwap`, a counter `add`…) runs through it, on the `db` it passes to `fn`. Use it
+for a transaction that sets the tenant first (Postgres row-level security), a read-replica router or
+a retry wrapper:
+
+```ts
+const run = <T>(fn: (db: unknown) => Promise<T>) =>
+  db.transaction(async (tx) => {
+    await tx.execute(sql`select set_config('app.tenant', ${currentTenant()}, true)`); // SET LOCAL
+    return fn(tx);
+  });
+
+const storage = createDrizzleStorage({ db, table: entitlementsKv, run });
+const counters = createDrizzleCounterStore({ db, table: entitlementsCounters, run });
+```
+
+`db` itself is then only read to detect the dialect.
+
 ### Keys are exact
 
 Keys are case-, accent- and byte-exact on every driver, and `getKeys(prefix)` matches the prefix literally — the conformance suite checks `Acme` ≠ `acme`, `café` ≠ `cafe`, and prefixes containing `% _ ! \ * [ ? ] : #`:
